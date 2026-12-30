@@ -1425,7 +1425,7 @@ function join(){
  disconnect(ctx)
  const c=ctx={id:me,ready:false,room:{remoteParticipants:new Map(),startAudio:async()=>{},switchActiveDevice:async()=>{},localParticipant:{permissions:{canPublish:true}}}}
  const pc=c.pc=new RTCPeerConnection({iceServers:[]}),lp=c.room.localParticipant
- const tx=pc.addTransceiver('audio',{direction:'sendrecv'}).sender
+ let tx=host?pc.addTransceiver('audio',{direction:'sendrecv'}).sender:null
  lp.publishTrack=t=>tx.replaceTrack(t);lp.unpublishTrack=()=>tx.replaceTrack(null)
  const a=new Audio();a.autoplay=true;a.playsInline=true;a.dataset.voice='1';document.body.append(a);audio.set(pc,a)
  const sink=AudioEngine()
@@ -1506,7 +1506,13 @@ function join(){
      if(host&&(dc!==c.dc||m.challenge!==nonce||m.desc.type!=='answer'))return
      if(!host&&m.desc.type!=='offer')return
      await pc.setRemoteDescription(m.desc)
-     if(!host)await describe(await pc.createAnswer(),m.challenge)
+     if(!host){
+      const audioLine=pc.getTransceivers().find(t=>t.mid!==null&&t.receiver.track.kind==='audio')
+      if(!audioLine)throw Error('Missing audio')
+      audioLine.direction='sendrecv'
+      tx=audioLine.sender
+      await describe(await pc.createAnswer(),m.challenge)
+     }
     }catch{dc.close()}
    })
   }
@@ -1527,7 +1533,10 @@ async function permission(){
  try{
   const stream=await acquire()
   stream.getTracks().forEach(t=>t.stop());permit=true;denied=false;hint(tr('Готово · Затисніть ще раз','Готово · Зажмите ещё раз'))
- }catch{denied=true;hint(tr('Перевірте доступ Chrome','Проверьте доступ Chrome'))}
+ }catch(e){
+  permit=false;denied=e.name==='NotAllowedError'||e.name==='SecurityError'
+  hint(denied?tr('Chrome → Дозволи → Мікрофон','Chrome → Разрешения → Микрофон'):e.name==='NotReadableError'?tr('Мікрофон зайнятий','Микрофон занят'):tr('Перевірте мікрофон','Проверьте микрофон')+' · '+e.name)
+ }
  finally{asking=false;paint()}
 }
 async function publish(h){
